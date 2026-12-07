@@ -18,7 +18,9 @@ syntax match  sauleVariable    "\<[a-z_][A-Za-z0-9_]*\>"
 syntax match  sauleOperator   "\.\.\.\|\.\.\|[+\-*/%^=#]"
 syntax match  sauleNullable   "??\|?\.\|[!?]"
 syntax match  sauleBracket    "[(){}\[\]]"
-syntax match  sauleDelimiter  "[,;:.]"
+" A lone `.` only: `..` and `...` are operators, and a later rule wins a tie
+" at the same column, so this must not match the first dot of either.
+syntax match  sauleDelimiter  "[,;:]\|\.\@1<!\.\.\@!"
 " Comparison operators (`==`, `!=`, `<=`, `>=`, `<`, `>`).
 syntax match  sauleCompare    "==\|!=\|<=\|>=\|[<>]"
 " Arrows are their own thing so they can be coloured distinctly from
@@ -39,12 +41,14 @@ syntax match  sauleOperator   "<<=\|>>=\|\.\.=\|[+\-*/%^&|]="
 " `_` separators, the fractional part needs a digit on both sides of the dot
 " (so `1..2` stays concatenation), the integer part may be omitted, and an
 " `f`/`F` suffix forces a float. There is no exponent notation.
+" The plain integer comes first: a later rule wins a tie at the same column,
+" and `1.5` has to be one float, not the integer `1`, a dot and a `5`.
+syntax match  sauleNumber      "\<\d\+\>"
 syntax match  sauleNumber      "\<0[xX][0-9a-fA-F_]\+\>"
 syntax match  sauleNumber      "\<0[bB][01_]\+\>"
 syntax match  sauleFloat       "\<\d\+\.\d\+[fF]\=\>"
 syntax match  sauleFloat       "\%([[:alnum:]_.]\)\@<!\.\d\+[fF]\=\>"
 syntax match  sauleFloat       "\<\d\+[fF]\>"
-syntax match  sauleNumber      "\<\d\+\>"
 
 " ── Strings ─────────────────────────────────────────────────────────────
 " Both quote styles, as in Lua: only the delimiter that opened the literal
@@ -88,7 +92,12 @@ syntax keyword sauleConditional if else elseif then end
 syntax keyword sauleRepeat      for while repeat until
 syntax keyword sauleStructural  do in
 syntax keyword sauleReturn      return
-syntax keyword sauleStatement   break continue throw try catch finally
+syntax keyword sauleStatement   break continue throw
+" `try`, `catch` and `finally` open and divide a block that an `end` closes,
+" the way `if` and `else` do. They take the group `end` is in, so the three
+" lines of one statement are one colour: as `Statement` they were painted
+" apart from their own `end` in most themes.
+syntax keyword sauleException   try catch finally
 syntax keyword sauleMatch       match case when
 syntax keyword sauleDeclaration class interface enum type fn
                               \ local static export import from as
@@ -114,6 +123,7 @@ highlight default link sauleRepeat       Keyword
 highlight default link sauleStructural   Keyword
 highlight default link sauleReturn       @keyword.return
 highlight default link sauleStatement    Statement
+highlight default link sauleException    Conditional
 highlight default link sauleMatch        Conditional
 highlight default link sauleDeclaration  Keyword
 highlight default link sauleOperatorKW   Operator

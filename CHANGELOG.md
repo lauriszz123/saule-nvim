@@ -1,5 +1,13 @@
 # Changelog
 
+## 26.35
+
+### Fixed
+
+- `try`, `catch` and `finally` are highlighted like the `end` that closes them. They were a different colour from their own `end` in most themes.
+- `..`, `...` and `..=` are highlighted as operators. Each dot was painted as punctuation.
+- A float such as `1.5` is one number. It was an integer, a dot and another integer.
+
 ## 26.32
 
 ### Added
