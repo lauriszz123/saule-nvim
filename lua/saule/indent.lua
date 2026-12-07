@@ -27,9 +27,11 @@ local M = {}
 -- statements, and the arm is closed by the next `case` or by the `match`'s
 -- `end` rather than by one of its own.
 --
--- `LOOP_HEADER` is a `for` / `while` block whose header has not reached its
--- `do` yet. It is a block like any other — it just remembers that the next
--- `do` belongs to the header and so must not open a second one.
+-- `LOOP_HEADER` is a `for` / `while` whose header has not reached its `do`
+-- yet, and `IF_HEADER` an `if` / `elseif` that has not reached its `then`.
+-- Neither is a level until then: a condition broken inside a call's brackets
+-- is one level in from the keyword, where `saule fmt` puts it, and the body
+-- that follows the `do` or the `then` is one level in as well.
 --
 -- The rest are what keep this in step with `saule fmt`:
 --
@@ -43,6 +45,7 @@ local M = {}
 -- on the line it opened on (`f(fn()`) and stays no level at all.
 local BLOCK, LOOP_HEADER, INTERFACE, CASE, BRACKET = 1, 2, 3, 4, 5
 local FN_HEADER, INLINE_CASE, SETTLED_BRACKET, HUGGED_BRACKET = 6, 7, 8, 9
+local IF_HEADER = 10
 
 local function set(list)
   local out = {}
@@ -53,7 +56,7 @@ local function set(list)
 end
 
 --- Keywords that open a block closed by `end` (or, for `repeat`, `until`).
-local BLOCK_OPENERS = set({ "class", "enum", "if", "repeat", "try", "match" })
+local BLOCK_OPENERS = set({ "class", "enum", "repeat", "try", "match" })
 
 --- Loop keywords, whose header runs up to a `do`.
 ---
@@ -132,6 +135,13 @@ end
 --- are skipped whole, so `"end end end"` contributes nothing. Multi-character
 --- operators are matched longest-first, or `->` would arrive as `-` then `>`
 --- and stop marking a return type.
+---
+--- A word written straight after a `.` or a `?.` is a member's name, whatever
+--- it spells: `String.match(s, p)` calls a function and opens no `match`, and
+--- `range.end` closes nothing. The parser reads it the same way
+--- (`Parser::member_name`), and only when nothing stands between the dot and
+--- the word. Such a word is handed on with its dot, so that it is no keyword
+--- to anything that asks.
 local function tokens(text, limit)
   local out = {}
   local n = math.min(limit, #text)
@@ -173,7 +183,11 @@ local function tokens(text, limit)
       while j <= #text and is_ident_part(text:sub(j, j)) do
         j = j + 1
       end
-      out[#out + 1] = { word = text:sub(i, j - 1), start = i }
+      local last = out[#out]
+      local member = last ~= nil
+        and (last.word == "." or last.word == "?.")
+        and last.start + #last.word == i
+      out[#out + 1] = { word = (member and "." or "") .. text:sub(i, j - 1), start = i }
       i = j
     elseif is_digit(c) then
       local j = i + 1
@@ -220,6 +234,23 @@ local function decide_brackets(stack, to)
   end
 end
 
+--- A line has ended with brackets still undecided: their contents start on
+--- the next line.
+---
+--- However many opened on that line, the contents are one level in, not one
+--- per bracket: `HStack(children: {` steps what follows in once, and the `})`
+--- that closes both sits back where the line began. So the innermost bracket
+--- carries the level and the ones it opened inside carry none.
+local function settle_brackets(stack)
+  local i = #stack
+  local innermost = true
+  while i > 0 and stack[i] == BRACKET do
+    stack[i] = innermost and SETTLED_BRACKET or HUGGED_BRACKET
+    innermost = false
+    i = i - 1
+  end
+end
+
 --- Push a frame that opens a block, which hugs any bracket still undecided.
 local function push_block(stack, frame)
   decide_brackets(stack, HUGGED_BRACKET)
@@ -259,6 +290,17 @@ local function apply(word, previous, before_previous, stack, new_line, in_alias)
     then
       push_block(stack, FN_HEADER)
     end
+  elseif word == "if" then
+    push_block(stack, IF_HEADER)
+  elseif word == "elseif" then
+    -- The block it continues is a header again until this `then`.
+    if top == BLOCK then
+      stack[#stack] = IF_HEADER
+    end
+  elseif word == "then" then
+    if top == IF_HEADER then
+      stack[#stack] = BLOCK
+    end
   elseif BLOCK_OPENERS[word] then
     push_block(stack, BLOCK)
   elseif LOOP_OPENERS[word] then
@@ -281,6 +323,7 @@ local function apply(word, previous, before_previous, stack, new_line, in_alias)
       and stack[#stack] ~= BLOCK
       and stack[#stack] ~= FN_HEADER
       and stack[#stack] ~= LOOP_HEADER
+      and stack[#stack] ~= IF_HEADER
       and stack[#stack] ~= INTERFACE
     do
       stack[#stack] = nil
@@ -294,6 +337,11 @@ local function apply(word, previous, before_previous, stack, new_line, in_alias)
     end
     stack[#stack + 1] = CASE
   elseif OPEN_BRACKETS[word] then
+    -- `Dropdown(items) do (index: integer)`: a trailing block that takes
+    -- parameters. Like a `fn`, its body starts once the list has closed.
+    if word == "(" and previous == "do" and top == BLOCK then
+      stack[#stack] = FN_HEADER
+    end
     stack[#stack + 1] = BRACKET
   elseif CLOSE_BRACKETS[word] then
     if is_bracket(top) then
@@ -341,33 +389,109 @@ local function starts_alias(word, previous, new_line, in_alias)
   return in_alias
 end
 
-function M.indent_for_line(text, line_start, line_end)
+--- Whether the bracket around the `fn` at `index` closes on the `fn`'s own
+--- line, with no `end` before it does.
+---
+--- `name: fn(…)` inside brackets is written two ways. As an argument or a
+--- table entry it is a function with a body, `onTap: fn() … end`, and the
+--- body's `end` comes before the bracket closes, on that line or a later one.
+--- As a parameter of an arrow function it is a type and has no body:
+--- `(done: fn(string) -> nil) => nil`. Nothing before the `fn` tells the two
+--- apart, so this reads on to the end of the line.
+local function list_closes_on_line(text, all, index)
+  local depth = 0
+  for i = index + 1, #all do
+    if line_break_between(text, all[i - 1].start, all[i].start) then
+      return false
+    end
+    local word = all[i].word
+    if word == "end" then
+      return false
+    elseif OPEN_BRACKETS[word] then
+      depth = depth + 1
+    elseif CLOSE_BRACKETS[word] then
+      if depth == 0 then
+        return true
+      end
+      depth = depth - 1
+    end
+  end
+  return false
+end
+
+--- Run the stack machine over the tokens of `text[1..limit]`.
+---
+--- `stop_at`, when given, ends the walk at the first token that starts at or
+--- after that byte, before it is applied; the walk then answers the stack and
+--- that token's word. `applied(token, opened)`, when given, is called after
+--- each token with whether it pushed a frame.
+local function walk(text, limit, stop_at, applied)
   local stack = {}
-  local first_on_line, previous, before_previous
+  local previous, before_previous
   local previous_start = 1
   local in_alias = false
+  -- One entry per bracket still open, true where it is the parameter list of
+  -- a function *type*. Everything inside such a list is a type as well, so a
+  -- `fn` there opens nothing either: `open: fn(string, fn(string) -> nil)`.
+  local type_lists = {}
+  local last_fn_was_type = false
 
-  for _, token in ipairs(tokens(text, line_end - 1)) do
+  local all = tokens(text, limit)
+  for index, token in ipairs(all) do
+    local word = token.word
     local new_line = line_break_between(text, previous_start, token.start)
     if new_line then
-      decide_brackets(stack, SETTLED_BRACKET)
+      settle_brackets(stack)
     end
-    if token.start >= line_start then
-      first_on_line = token.word
-      break
+    if stop_at and token.start >= stop_at then
+      return stack, word
     end
-    in_alias = starts_alias(token.word, previous, new_line, in_alias)
-    apply(token.word, previous, before_previous, stack, new_line, in_alias)
+    in_alias = starts_alias(word, previous, new_line, in_alias)
+    local in_type_list = type_lists[#type_lists] == true
+    local depth = #stack
+    local type_only = in_alias
+      or in_type_list
+      or (word == "fn" and previous == ":" and list_closes_on_line(text, all, index))
+    apply(word, previous, before_previous, stack, new_line, type_only)
+    if word == "fn" then
+      -- A `fn` that opened nothing was read as a type.
+      last_fn_was_type = #stack == depth
+    elseif OPEN_BRACKETS[word] then
+      type_lists[#type_lists + 1] = in_type_list or (previous == "fn" and last_fn_was_type)
+    elseif CLOSE_BRACKETS[word] then
+      type_lists[#type_lists] = nil
+    end
+    if applied then
+      applied(token, #stack > depth)
+    end
     before_previous = previous
-    previous = token.word
+    previous = word
     previous_start = token.start
   end
+  -- A line with nothing on it yet, which is every line Enter has just made.
+  -- No token of its own came by to say that the line before it had ended, so
+  -- say it here: `f({` and Enter is one level in, as it is once a word is
+  -- typed there, and not one level for each bracket.
+  if stop_at and line_break_between(text, previous_start, stop_at) then
+    settle_brackets(stack)
+  end
+  return stack, nil
+end
+
+function M.indent_for_line(text, line_start, line_end)
+  local stack, first_on_line = walk(text, line_end - 1, line_start)
 
   local blocks, brackets = 0, 0
   for _, frame in ipairs(stack) do
     if frame == BRACKET or frame == SETTLED_BRACKET then
       brackets = brackets + 1
-    elseif frame ~= HUGGED_BRACKET and frame ~= FN_HEADER and frame ~= INLINE_CASE then
+    elseif
+      frame ~= HUGGED_BRACKET
+      and frame ~= FN_HEADER
+      and frame ~= LOOP_HEADER
+      and frame ~= IF_HEADER
+      and frame ~= INLINE_CASE
+    then
       blocks = blocks + 1
     end
   end
@@ -413,24 +537,12 @@ local AMBIGUOUS_OPENERS = set({ "fn", "do" })
 --- shared stack machine either way — a keyword opens a block if and only if
 --- applying it pushes a frame.
 function M.false_openers(text)
-  local stack, previous, before_previous, out = {}, nil, nil, {}
-  local previous_start = 1
-  local in_alias = false
-  for _, token in ipairs(tokens(text, #text)) do
-    local new_line = line_break_between(text, previous_start, token.start)
-    if new_line then
-      decide_brackets(stack, SETTLED_BRACKET)
-    end
-    local before = #stack
-    in_alias = starts_alias(token.word, previous, new_line, in_alias)
-    apply(token.word, previous, before_previous, stack, new_line, in_alias)
-    if #stack == before and AMBIGUOUS_OPENERS[token.word] then
+  local out = {}
+  walk(text, #text, nil, function(token, opened)
+    if not opened and AMBIGUOUS_OPENERS[token.word] then
       out[token.start] = true
     end
-    before_previous = previous
-    previous = token.word
-    previous_start = token.start
-  end
+  end)
   return out
 end
 

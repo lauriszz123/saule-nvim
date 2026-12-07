@@ -7,6 +7,17 @@
 - `try`, `catch` and `finally` are highlighted like the `end` that closes them. They were a different colour from their own `end` in most themes.
 - `..`, `...` and `..=` are highlighted as operators. Each dot was painted as punctuation.
 - A float such as `1.5` is one number. It was an integer, a dot and another integer.
+- A float with an exponent (`1e9`, `1.5e-3`, `6E+23`) is one number too.
+- A keyword written after a dot is highlighted as the member it is: `String.match(s, p)` and `range.end` were coloured as a `match` and an `end`, and indented the lines after them as if a block had opened or closed.
+- `a < b and c > (d)` is highlighted as two comparisons, not as a call with type arguments.
+- A new line after two brackets opened on one line, `HStack(children: {`, steps in one level, where `saule fmt` puts it. It stepped in one level for each bracket.
+- A condition or a loop header broken across lines inside a call's brackets is indented as `saule fmt` lays it out, and so is the body after its `then` or `do`.
+- A `fn` type in a parameter list (`open: fn(string, fn(string) -> nil)`), in a table's type, or as an arrow function's parameter no longer indents the next line as if it opened a block.
+- A trailing block that takes parameters, `Dropdown(items) do (index: integer)`, indents its body one level.
+
+### Added
+
+- `tests/syntax_spec.lua` holds the syntax file to the Saule lexer on every kind of token, and `tests/run.sh` runs every suite.
 
 ## 26.32
 

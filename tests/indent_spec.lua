@@ -484,6 +484,20 @@ test("a blank line takes the enclosing block's indent", function()
   assert_indent(2, 0, text, 3)
 end)
 
+test("a blank line after open brackets is one level in, however many opened", function()
+  -- The line Enter has just made, before anything is typed on it. It is
+  -- where the next word goes, so it has that word's indent already.
+  assert_indent(0, 1, "call(\n\n", 1)
+  assert_indent(0, 1, "HStack(children: {\n\n", 1)
+  assert_indent(0, 1, "f(g(h(\n\n", 1)
+  assert_indent(1, 1, "fn f()\n  call(a, {\n\n", 2)
+  -- The same line with a word on it, and with the closers on it.
+  assert_indent(0, 1, "HStack(children: {\n  a\n", 1)
+  assert_indent(0, 0, "HStack(children: {\n})\n", 1)
+  -- And a second blank line under the first.
+  assert_indent(0, 1, "HStack(children: {\n\n\n", 2)
+end)
+
 test("a closer typed at the body indent still resolves one level out", function()
   -- What the editor sees mid-keystroke: Enter has indented the line to the body
   -- level and the closer has just been typed into it. The answer must not

@@ -263,7 +263,21 @@ update [saule-intellij](https://github.com/lauriszz123/saule-intellij) and
 re-run every suite.
 
 ```bash
+tests/run.sh               # every suite below
 lua tests/indent_spec.lua
+```
+
+`tests/fixtures/indent-conformance.sau` is laid out exactly as `saule fmt`
+prints it, and the model has to give every line the indent it has.
+
+`syntax/saule.vim` is held to the language's lexer in the same way.
+`tests/fixtures/tokens.sau` has every kind of token, `tokens.txt` is what the
+real lexer makes of it, and the syntax file has to paint each token as that
+kind. Both are copies of `grammar/conformance/` in the saule repository. This
+one needs Neovim, since only an editor knows what a syntax file paints:
+
+```bash
+nvim --headless -u NONE -l tests/syntax_spec.lua
 ```
 
 `lua/saule/style.lua` is the other half of the same agreement — it is a port of

@@ -21,5 +21,6 @@ jobs:
           neovim: true
           version: stable
       - run: nvim --headless -u NONE -l tests/indent_spec.lua
+      - run: nvim --headless -u NONE -l tests/syntax_spec.lua
       - run: nvim --headless -u NONE -l tests/style_spec.lua
       - run: nvim --headless -u NONE -l tests/toolchain_spec.lua

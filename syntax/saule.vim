@@ -40,7 +40,8 @@ syntax match  sauleOperator   "<<=\|>>=\|\.\.=\|[+\-*/%^&|]="
 " Mirrors `Lexer::number` in crates/saule-lexer: hex and binary prefixes take
 " `_` separators, the fractional part needs a digit on both sides of the dot
 " (so `1..2` stays concatenation), the integer part may be omitted, and an
-" `f`/`F` suffix forces a float. There is no exponent notation.
+" `f`/`F` suffix forces a float. An exponent (`1e9`, `1.5e-3`, `6E+23`) makes
+" a float too, and needs a digit after the `e` and its optional sign.
 " The plain integer comes first: a later rule wins a tie at the same column,
 " and `1.5` has to be one float, not the integer `1`, a dot and a `5`.
 syntax match  sauleNumber      "\<\d\+\>"
@@ -49,6 +50,8 @@ syntax match  sauleNumber      "\<0[bB][01_]\+\>"
 syntax match  sauleFloat       "\<\d\+\.\d\+[fF]\=\>"
 syntax match  sauleFloat       "\%([[:alnum:]_.]\)\@<!\.\d\+[fF]\=\>"
 syntax match  sauleFloat       "\<\d\+[fF]\>"
+syntax match  sauleFloat       "\<\d\+\%(\.\d\+\)\=[eE][+-]\=\d\+[fF]\=\>"
+syntax match  sauleFloat       "\%([[:alnum:]_.]\)\@<!\.\d\+[eE][+-]\=\d\+[fF]\=\>"
 
 " ── Strings ─────────────────────────────────────────────────────────────
 " Both quote styles, as in Lua: only the delimiter that opened the literal
@@ -72,7 +75,9 @@ syntax match   sauleFunction    "\<fn\>\s\+\zs[A-Za-z_][A-Za-z0-9_]*"
 " `filter<table<integer>>(xs)` counts; the same window the TextMate grammar
 " uses in `#generics`.
 syntax match   sauleFuncCall    "\<[a-z_][A-Za-z0-9_]*\>\ze\s*("
-syntax match   sauleFuncCall    "\<[a-z_][A-Za-z0-9_]*\>\ze\s*<[^<>]*\%(<[^<>]*>[^<>]*\)*>\s*("
+" A window with `and`, `or` or `not` in it is an expression and no list of
+" types: `a < b and c > (d)` compares twice, as it does to the parser.
+syntax match   sauleFuncCall    "\<[a-z_][A-Za-z0-9_]*\>\ze\s*<\%([^<>]*\<\%(and\|or\|not\)\>\)\@![^<>]*\%(<[^<>]*>[^<>]*\)*>\s*("
 
 " A `table<...>` type is a bracketed list, not a run of comparisons, and the
 " `>>` closing a nested one is two brackets rather than a right shift. The
@@ -84,6 +89,25 @@ syntax region  sauleGeneric matchgroup=sauleDelimiter
                               \ start="\%(\<table\>\s*\)\@<=<" end=">" oneline
                               \ contains=sauleGeneric,sauleType,sauleTypeName,sauleNullable,
                               \          sauleDelimiter,sauleBracket,sauleArrow,sauleDeclaration
+
+" ── Members ─────────────────────────────────────────────────────────────
+" A word written straight after a `.` or a `?.` is a member's name, whatever
+" it spells: `String.match(s, p)` calls a function and starts no `match`, and
+" `range.end` closes nothing. The parser reads it the same way
+" (`Parser::member_name`), and only when nothing stands between the dot and
+" the word.
+"
+" A keyword beats any match that starts where it does, so these start one
+" character earlier, at the dot, and paint the dot through `contains`. The
+" `\.\@1<!` keeps the second dot of `..` out. `super` is left alone:
+" `self.super(...)` is the parent's constructor, not a field. A capitalised
+" member (`Shape.Circle`) is left to `sauleTypeName`.
+syntax match   sauleMember      "?\=\.\@1<!\.\%(super\>\)\@![a-z_][A-Za-z0-9_]*"
+                              \ contains=sauleNullable,sauleDelimiter
+syntax match   sauleMethodCall  "?\=\.\@1<!\.\%(super\>\)\@![a-z_][A-Za-z0-9_]*\ze\s*("
+                              \ contains=sauleNullable,sauleDelimiter
+syntax match   sauleMethodCall  "?\=\.\@1<!\.\%(super\>\)\@![a-z_][A-Za-z0-9_]*\ze\s*<\%([^<>]*\<\%(and\|or\|not\)\>\)\@![^<>]*\%(<[^<>]*>[^<>]*\)*>\s*("
+                              \ contains=sauleNullable,sauleDelimiter
 
 " ── Keywords (defined late so they override the variable catch-all) ─────
 syntax keyword sauleConditional if else elseif then end
@@ -138,6 +162,8 @@ highlight default link sauleType         Type
 highlight default link sauleTypeName     Type
 highlight default link sauleFunction     Function
 highlight default link sauleFuncCall     Function
+highlight default link sauleMethodCall   Function
+highlight default link sauleMember       sauleVariable
 highlight default link sauleBitwise      Operator
 highlight default link sauleBracket      Delimiter
 highlight default link sauleDelimiter    Delimiter
