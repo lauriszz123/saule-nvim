@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.36
+
+### Added
+
+- Highlighting for `const`, which Saule 26.36 adds: `const LIMIT: integer = 8`, `export const NAME = "x"`, and `const` and `static const` fields.
+- `tests/editor_spec.lua` runs the plugin in a real Neovim against `saule-lsp`. It checks that the file is detected and the server starts, then diagnostics, hover, go to definition across files, references, highlights, completion, signature help, the outline, inlay hints and formatting. It then asks every request at every position, and again while the file is typed out, and none may fail. Point `SAULE_LSP_PATH` at a build to run it; without a server it says it was skipped.
+
 ## 26.35
 
 ### Fixed

@@ -24,3 +24,6 @@ jobs:
       - run: nvim --headless -u NONE -l tests/syntax_spec.lua
       - run: nvim --headless -u NONE -l tests/style_spec.lua
       - run: nvim --headless -u NONE -l tests/toolchain_spec.lua
+      # Skips itself here, where no saule-lsp is installed; run it locally
+      # with SAULE_LSP_PATH pointing at a build.
+      - run: nvim --headless -u NONE -l tests/editor_spec.lua

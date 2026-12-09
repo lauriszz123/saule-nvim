@@ -124,7 +124,7 @@ syntax keyword sauleStatement   break continue throw
 syntax keyword sauleException   try catch finally
 syntax keyword sauleMatch       match case when
 syntax keyword sauleDeclaration class interface enum type fn
-                              \ local static export import from as
+                              \ local const static export import from as
                               \ extends implements
 syntax keyword sauleOperatorKW  and or not is
 syntax keyword sauleBoolean     true false
