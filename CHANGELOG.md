@@ -1,5 +1,11 @@
 # Changelog
 
+## 26.38
+
+### Added
+
+- Highlighting for string interpolation, which Saule 26.38 adds: `"${name} has ${hp} HP"`. The code inside `${…}` is coloured as code, strings and tables in it included, and a format such as `${price:.2f}` is marked. `\${` stays text, and `[[ … ]]` strings never interpolate.
+
 ## 26.37
 
 ### Added

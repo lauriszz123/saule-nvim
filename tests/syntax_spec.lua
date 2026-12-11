@@ -61,6 +61,8 @@ local KINDS = {
   sauleBlockComment = "comment",
   sauleString = "string",
   sauleEscape = "string",
+  sauleInterpDelim = "interp",
+  sauleFormat = "format",
   sauleNumber = "integer",
   sauleFloat = "float",
   sauleBoolean = "constant",
@@ -301,6 +303,24 @@ test("strings and comments keep what is inside them", function()
   assert_group("x = 1 -- an end fn", "end", "sauleLineComment")
   assert_group("--[[ a\nfn end\n]] local b = 2", "fn", "sauleBlockComment")
   assert_group("--[[ a\nfn end\n]] local b = 2", "local", "sauleDeclaration")
+end)
+
+test("a value in a string is code between its own braces", function()
+  assert_kind('local s = "hi ${self.name}!"', "self", "keyword")
+  assert_kind('local s = "hi ${self.name}!"', "${", "interp")
+  assert_kind('local s = "hi ${self.name}!"', "!", "string")
+  -- A table's `}` inside the value does not end it.
+  assert_kind('local s = "a ${ {1}[1]! } b"', "! ", "op")
+  assert_kind('local s = "a ${ {1}[1]! } b"', " b", "string")
+  -- A `:` inside brackets is the call's; one outside them is the format.
+  assert_kind('local s = "${f(a: x):.2f}"', ":.2f", "format")
+  assert_kind('local s = "${f(a: x):.2f}"', ": x", "op")
+  -- A string inside the value, and the outer string's text after it.
+  assert_kind([[local s = "${String.upper("in ${q}")} end"]], "q", "name")
+  assert_kind([[local s = "${String.upper("in ${q}")} end"]], " end", "string")
+  -- `\${` is text, and so is a `$` alone; `[[ … ]]` never has a value.
+  assert_kind([[local s = "\${end} $5"]], "end", "string")
+  assert_kind("local s = [[a ${end}]]", "end", "string")
 end)
 
 io.write(string.format("\n%d checks, %d failure(s)\n", checks, failures))

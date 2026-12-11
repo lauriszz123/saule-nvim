@@ -56,9 +56,21 @@ syntax match  sauleFloat       "\%([[:alnum:]_.]\)\@<!\.\d\+[eE][+-]\=\d\+[fF]\=
 " ── Strings ─────────────────────────────────────────────────────────────
 " Both quote styles, as in Lua: only the delimiter that opened the literal
 " closes it, so the other quote needs no escaping inside.
-syntax region sauleString      start=+"+ skip=+\\.+ end=+"+ contains=sauleEscape
-syntax region sauleString      start=+'+ skip=+\\.+ end=+'+ contains=sauleEscape
+syntax region sauleString      start=+"+ skip=+\\.+ end=+"+ contains=sauleEscape,sauleInterp
+syntax region sauleString      start=+'+ skip=+\\.+ end=+'+ contains=sauleEscape,sauleInterp
 syntax match  sauleEscape      "\\." contained
+" `${…}` in a quoted string is code, strings inside it included. `\${` is an
+" escape and text. The `}` of a table inside the value is not its end: a
+" `{` opens a region of its own, which takes the next `}`. A `:spec` with
+" no bracket open, just before the `}`, is the value's format. All three
+" are defined after `sauleBracket` and `sauleDelimiter`, so they win a tie at
+" the same column. `ALLBUT` and not `TOP`: `contains=TOP,a` means every
+" top-level group *but* `a`, and these two are contained.
+syntax region sauleInterp      matchgroup=sauleInterpDelim start=+\${+ end=+}+ oneline contained
+                              \ contains=ALLBUT,sauleEscape,sauleInterp
+syntax region sauleInterpBraces matchgroup=sauleBracket start=+{+ end=+}+ oneline contained
+                              \ contains=ALLBUT,sauleEscape,sauleInterp,sauleFormat
+syntax match  sauleFormat      ":[-+ 0#]*\d*\%(\.\d*\)\=\a\ze}" contained
 " `[[ … ]]` and `[==[ … ]==]`: a multi-line string, the text as written with
 " no escapes, closed only by the bracket with as many `=`.
 syntax region sauleString      start=+\[\z(=*\)\[+ end=+\]\z1\]+
@@ -143,6 +155,8 @@ highlight default link sauleBlockComment Comment
 highlight default link sauleLineComment  Comment
 highlight default link sauleString       String
 highlight default link sauleEscape       SpecialChar
+highlight default link sauleInterpDelim  Special
+highlight default link sauleFormat       SpecialChar
 highlight default link sauleFloat        Float
 highlight default link sauleNumber       Number
 highlight default link sauleConditional  Conditional
