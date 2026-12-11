@@ -116,6 +116,22 @@ local function is_space(c)
   return c == " " or c == "\t" or c == "\n" or c == "\r" or c == "\f" or c == "\v"
 end
 
+--- The number of `=` in a long bracket opening at `at`: `[[` is 0, `[==[` is
+--- 2. `nil` when the `[` there opens none, as `Lexer::long_open` says.
+local function long_level(text, at)
+  local eq = text:match("^%[(=*)%[", at)
+  return eq and #eq or nil
+end
+
+--- Where scanning goes on after a long bracket opening at `at` with `level`
+--- `=`: past the `]` with as many `=` and a `]`, or past the end of the text
+--- when it is never closed.
+local function long_end(text, at, level)
+  local close = "]" .. string.rep("=", level) .. "]"
+  local found = text:find(close, at + level + 2, true)
+  return found and (found + #close) or (#text + 1)
+end
+
 local function is_digit(c)
   return c >= "0" and c <= "9"
 end
@@ -152,14 +168,19 @@ local function tokens(text, limit)
     if is_space(c) then
       i = i + 1
     elseif c == "-" and text:sub(i + 1, i + 1) == "-" then
-      -- Comments: `--[[ … ]]` block, `--` line. Before the `-` operator.
-      if text:sub(i + 2, i + 3) == "[[" then
-        local close = text:find("]]", i + 4, true)
-        i = close and (close + 2) or (#text + 1)
+      -- Comments: `--[[ … ]]` or `--[==[ … ]==]` block, `--` line. Before
+      -- the `-` operator.
+      local level = long_level(text, i + 2)
+      if level then
+        i = long_end(text, i + 2, level)
       else
         local nl = text:find("\n", i + 2, true)
         i = nl or (#text + 1)
       end
+    elseif c == "[" and long_level(text, i) then
+      -- A `[[ … ]]` string is skipped whole, as a quoted one is: an `end` in
+      -- it closes nothing.
+      i = long_end(text, i, long_level(text, i))
     elseif c == '"' or c == "'" then
       -- Both quote styles, as in Lua; the opening quote is the only one that
       -- closes the literal, and an unterminated one stops at the newline.

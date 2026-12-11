@@ -59,6 +59,9 @@ syntax match  sauleFloat       "\%([[:alnum:]_.]\)\@<!\.\d\+[eE][+-]\=\d\+[fF]\=
 syntax region sauleString      start=+"+ skip=+\\.+ end=+"+ contains=sauleEscape
 syntax region sauleString      start=+'+ skip=+\\.+ end=+'+ contains=sauleEscape
 syntax match  sauleEscape      "\\." contained
+" `[[ … ]]` and `[==[ … ]==]`: a multi-line string, the text as written with
+" no escapes, closed only by the bracket with as many `=`.
+syntax region sauleString      start=+\[\z(=*\)\[+ end=+\]\z1\]+
 
 " ── Types ───────────────────────────────────────────────────────────────
 " No `function`: a function's type is its signature, written `fn(...) -> T`,
@@ -133,7 +136,7 @@ syntax keyword sauleSelf        self super
 
 " ── Comments (block defined last so `--[[` wins over `--` line comment) ─
 syntax match  sauleLineComment  "--.*$" contains=@Spell
-syntax region sauleBlockComment start=+--\[\[+ end=+\]\]+ contains=@Spell
+syntax region sauleBlockComment start=+--\[\z(=*\)\[+ end=+\]\z1\]+ contains=@Spell
 
 " ── Highlight links ─────────────────────────────────────────────────────
 highlight default link sauleBlockComment Comment
